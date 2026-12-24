@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "title": "ISO date",
+  "description": "Named groups for year, month and day.",
+  "pattern": "(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})",
+  "test": "release 2026-12-23 stable",
+  "flavor": "javascript",
+  "flags": {
+    "ignore_case": false,
+    "multiline": false,
+    "dotall": false,
+    "ignore_whitespace": false
+  },
+  "start_at": 8
+}

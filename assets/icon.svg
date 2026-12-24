@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#347ba8"/>
+      <stop offset="1" stop-color="#1c4c75"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#051626" flood-opacity=".45"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <rect x="25" y="25" width="974" height="974" rx="212" fill="none" stroke="#d2eaf8" stroke-opacity=".24" stroke-width="10"/>
+  <g filter="url(#shadow)">
+    <line x1="162" y1="512" x2="858" y2="512" stroke="#e7c477" stroke-width="58" stroke-linecap="round"/>
+    <circle cx="162" cy="512" r="86" fill="#0c1a29" stroke="#e8c77a" stroke-width="24"/>
+    <circle cx="162" cy="512" r="22" fill="#e7c477"/>
+    <rect x="302" y="390" width="358" height="244" rx="58" fill="#f5e6c0" stroke="#c9a65b" stroke-width="16"/>
+    <rect x="322" y="410" width="318" height="204" rx="42" fill="none" stroke="#fff9e7" stroke-opacity=".6" stroke-width="5"/>
+    <text x="481" y="512" text-anchor="middle" dominant-baseline="central" font-family="Consolas, 'DejaVu Sans Mono', monospace" font-weight="700" font-size="330" fill="#173c5e">.*</text>
+    <circle cx="858" cy="512" r="80" fill="#d544d5" stroke="#0c1a29" stroke-width="24"/>
+    <circle cx="858" cy="512" r="25" fill="#f4cff5"/>
+  </g>
+</svg>

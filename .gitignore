@@ -1,0 +1,6 @@
+target/
+.research/
+*.log
+exports/
+
+tmp.md

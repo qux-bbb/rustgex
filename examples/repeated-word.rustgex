@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "title": "Repeated word",
+  "description": "Backreference catches a word repeated twice in a row.",
+  "pattern": "\\b(?P<word>[A-Za-z]+)\\s+(?P=word)\\b",
+  "test": "Say: is is a repeated word.",
+  "flavor": "python",
+  "flags": {
+    "ignore_case": true,
+    "multiline": false,
+    "dotall": false,
+    "ignore_whitespace": false
+  },
+  "start_at": 5
+}

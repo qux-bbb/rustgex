@@ -1,0 +1,28 @@
+[package]
+name = "rustgex-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A native GPUI visual regex tester inspired by Debuggex"
+
+[[bin]]
+name = "rustgex"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+gpui-kit.workspace = true
+image.workspace = true
+resvg.workspace = true
+rfd.workspace = true
+rustgex-core = { path = "../rustgex-core" }
+serde.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+
+[dev-dependencies]
+gpui-kit = { version = "1.1.0", features = ["test-support"] }
+
+[build-dependencies]
+embed-resource = "3.0.12"
