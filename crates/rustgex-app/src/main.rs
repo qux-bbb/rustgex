@@ -29,6 +29,9 @@ fn main() {
                 KeyBinding::new("ctrl-shift-c", CopySnippet, None),
             ]);
             gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Light, None, cx);
+            gpui_kit::component::Theme::update(cx, |theme| {
+                theme.colors.selection = gpui_kit::rgb(theme::SELECTION).into();
+            });
             let bounds = Bounds::centered(None, size(px(1400.), px(930.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

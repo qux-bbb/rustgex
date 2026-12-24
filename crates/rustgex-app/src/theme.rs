@@ -26,6 +26,8 @@ pub const WARNING_BG: u32 = 0xfff7e4;
 pub const AMBER_BG: u32 = 0xf0dfb9;
 pub const AMBER_BORDER: u32 = 0xc9a96a;
 pub const HOVER: u32 = 0xf1f5f9;
+/// Text selection background, sampled from Debuggex's grey Ace selection.
+pub const SELECTION: u32 = 0xd7d7d7;
 
 /// Soft backgrounds and readable foregrounds for capture-group highlights.
 pub const CAPTURE_BG: [u32; 6] = [0xdbeafe, 0xfce7f3, 0xede9fe, 0xffedd5, 0xeee4d8, 0xd5f5ee];
