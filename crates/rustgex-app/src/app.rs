@@ -83,10 +83,10 @@ pub struct RustgexApp {
     /// text: `set_value` resets the editor caret to 0, which must not overwrite
     /// the restored/clamped position while the document is being installed.
     suppress_test_cursor_sync: bool,
-    /// Byte offset of the active regex atom for the POSITION progress marker
-    /// drawn over the pattern editor (and moved to the end at accept). `None`
-    /// means the partial NFA has no active state, so no line is painted.
-    regex_marker: Option<usize>,
+    /// Byte offsets of all active regex atoms for the POSITION progress
+    /// markers drawn over the pattern editor, plus the end offset at accept.
+    /// Empty means the partial NFA has no active state, so no line is painted.
+    regex_markers: Vec<usize>,
     /// Active atoms/accepting flag from the same partial NFA, used to draw
     /// magenta state markers inside the railroad diagram.
     step_state: PatternStep,
@@ -326,7 +326,7 @@ impl RustgexApp {
             start_at,
             step: 0,
             suppress_test_cursor_sync: false,
-            regex_marker: None,
+            regex_markers: Vec::new(),
             step_state: PatternStep::default(),
             overlay: Overlay::None,
             visual_mode: true,
@@ -417,8 +417,32 @@ impl RustgexApp {
                 )
             })
             .unwrap_or_default();
-        self.regex_marker = state.offset.map(|offset| offset.min(self.pattern.len()));
+        self.regex_markers = state
+            .markers
+            .iter()
+            .map(|offset| (*offset).min(self.pattern.len()))
+            .collect();
+        self.regex_markers.sort_unstable();
+        self.regex_markers.dedup();
         self.step_state = state;
+    }
+
+    /// Move the Result caret to POSITION and keep the test editor focused.
+    /// Debuggex's POSITION knob behaves like a caret scrubber: dragging it
+    /// walks the editor cursor through the test string while the NFA markers
+    /// follow. The 35 ms cursor poll then reads the same offset we just set,
+    /// so it cannot snap the knob back to the caret's old position.
+    fn sync_test_cursor_to_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let byte = self
+            .test_text
+            .char_indices()
+            .nth(self.step)
+            .map(|(index, _)| index)
+            .unwrap_or(self.test_text.len());
+        self.test_input.update(cx, |input, cx| {
+            input.set_selected_range(byte..byte, cx);
+            input.focus(window, cx);
+        });
     }
 
     /// Paint every non-empty global match inside the Result editor itself with
@@ -2119,30 +2143,34 @@ impl RustgexApp {
             .w_full()
             .font_family("Consolas")
             .text_size(px(14.));
-        // Mouse/keyboard focus stays in the Result editor, so GPUI does not
-        // paint a caret in the pattern field. Draw the magenta progress
-        // marker ourselves over the monospace cell of the active atom.
-        let marker_position = if is_regex {
-            self.regex_marker.and_then(|marker| {
-                let prefix = self.pattern.get(..marker.min(self.pattern.len()))?;
-                let mut line = 0usize;
-                let mut col = 0usize;
-                for ch in prefix.chars() {
-                    match ch {
-                        '\n' => {
-                            line += 1;
-                            col = 0;
+        // The Result editor owns keyboard focus, so GPUI does not paint a
+        // caret in the pattern field. Draw one magenta bar per active NFA
+        // state (and at the end when accepting) over the pattern glyphs;
+        // several bars can be visible at once when loops keep paths alive.
+        let marker_positions: Vec<(usize, usize)> = if is_regex {
+            self.regex_markers
+                .iter()
+                .filter_map(|marker| {
+                    let prefix = self.pattern.get(..(*marker).min(self.pattern.len()))?;
+                    let mut line = 0usize;
+                    let mut col = 0usize;
+                    for ch in prefix.chars() {
+                        match ch {
+                            '\n' => {
+                                line += 1;
+                                col = 0;
+                            }
+                            '\t' => col += 4,
+                            _ => col += 1,
                         }
-                        '\t' => col += 4,
-                        _ => col += 1,
                     }
-                }
-                Some((line, col))
-            })
+                    Some((line, col))
+                })
+                .collect()
         } else {
-            None
+            Vec::new()
         };
-        let pattern_marker = marker_position.map(|(line, col)| {
+        let pattern_markers = marker_positions.into_iter().map(|(line, col)| {
             div()
                 .absolute()
                 // Vertically centre the progress line on the 14px text row
@@ -2184,7 +2212,7 @@ impl RustgexApp {
                     .h_full()
                     .pt(px(2.))
                     .child(editor)
-                    .when_some(pattern_marker, |row, marker| row.child(marker)),
+                    .children(pattern_markers),
             )
     }
 
@@ -2460,7 +2488,7 @@ impl RustgexApp {
                         },
                     ))
                     .on_drag_move::<StepDrag>(cx.listener(
-                        |this, event: &DragMoveEvent<StepDrag>, _window, cx| {
+                        |this, event: &DragMoveEvent<StepDrag>, window, cx| {
                             let count = this.test_text.chars().count();
                             let value = slider_value_at(
                                 f32::from(event.event.position.x),
@@ -2470,6 +2498,7 @@ impl RustgexApp {
                             );
                             if this.step != value {
                                 this.step = value;
+                                this.sync_test_cursor_to_step(window, cx);
                                 this.sync_regex_marker(cx);
                                 this.rebuild_highlighted_diagram();
                                 cx.notify();

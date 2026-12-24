@@ -559,6 +559,10 @@ pub struct PatternStep {
     /// when only the accepting state is active. `None` means the partial path
     /// failed or the step is out of range.
     pub offset: Option<usize>,
+    /// Byte offsets of every active consuming-state marker, plus
+    /// `pattern.len()` when the accepting state is active. Sorted and
+    /// deduplicated, so overlapping NFA paths show all their markers at once.
+    pub markers: Vec<usize>,
     /// Ordinals of all active source leaves, in AST traversal order. These
     /// line up with `diagram`'s source-order atom hits.
     pub atoms: Vec<usize>,
@@ -651,6 +655,7 @@ pub fn pattern_step(
             if result.offset.is_none() {
                 result.offset = Some(*marker);
             }
+            result.markers.push(*marker);
             if *leaf != usize::MAX {
                 result.atoms.push(*leaf);
             }
@@ -665,7 +670,10 @@ pub fn pattern_step(
         if result.offset.is_none() {
             result.offset = Some(pattern.len());
         }
+        result.markers.push(pattern.len());
     }
+    result.markers.sort_unstable();
+    result.markers.dedup();
     result
 }
 
@@ -772,5 +780,35 @@ mod tests {
         let empty_match = pattern_step("a*", &star_ast, "a", 0, 0, flags);
         assert_eq!(empty_match.atoms, vec![0]);
         assert!(empty_match.accept);
+    }
+
+    #[test]
+    fn reports_every_marker_when_several_nfa_paths_are_active() {
+        let flags = Flags::default();
+        let pattern = r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}";
+        let text = "Contact: hello.rust@example.com for support.";
+        let ast = parse(pattern, flags).unwrap();
+        // START at `hello...`, POSITION just after `.com`: the domain class
+        // can still consume the dot as one branch, while another branch has
+        // finished the TLD (accept) and can keep consuming letters.
+        let state = pattern_step(pattern, &ast, text, 9, 31, flags);
+        let domain = pattern.find("[a-zA-Z0-9.-]").unwrap();
+        let dot = pattern.find(r"\.").unwrap();
+        let tld = pattern.find("[a-zA-Z]{2,}").unwrap();
+        assert_eq!(state.markers, vec![domain, dot, tld, pattern.len()]);
+        assert_eq!(state.atoms.len(), 3);
+        assert!(state.accept);
+
+        // A plain `hel{2}o` walk has a single marker at each step, including
+        // the accept marker at the end.
+        let hel = parse("hel{2}o", flags).unwrap();
+        for (step, expected) in [(0, 0), (1, 1), (2, 2), (3, 2), (4, 6), (5, 7)] {
+            let state = pattern_step("hel{2}o", &hel, "hello", 0, step, flags);
+            assert_eq!(state.markers, vec![expected], "step {step}");
+        }
+        let dead = pattern_step("hel{2}o", &hel, "hello", 1, 2, flags);
+        assert!(dead.markers.is_empty());
+        assert!(dead.atoms.is_empty());
+        assert!(!dead.accept);
     }
 }
