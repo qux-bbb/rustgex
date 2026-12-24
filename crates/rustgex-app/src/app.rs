@@ -697,97 +697,117 @@ impl RustgexApp {
             return;
         };
         let default_name = format!("{}.svg", self.document().file_name());
-        if let Some(path) = rfd::FileDialog::new()
+        let svg = diagram.svg.clone();
+        let dialog = rfd::AsyncFileDialog::new()
             .set_title(lang.text("Export regex diagram", "导出正则图示"))
-            .set_file_name(&default_name)
-            .add_filter(lang.text("SVG image", "SVG 矢量图"), &["svg"])
-            .save_file()
-        {
-            match std::fs::write(&path, &diagram.svg) {
-                Ok(_) => self.show_toast(
-                    lang.choose(
-                        format!("Exported SVG → {}", path.display()),
-                        format!("已导出 SVG → {}", path.display()),
-                    ),
-                    window,
-                    cx,
+            .set_file_name(default_name)
+            .add_filter(lang.text("SVG image", "SVG 矢量图"), &["svg"]);
+        // Run the native dialog on rfd's worker thread. Opening a blocking
+        // dialog inside a GPUI mouse handler keeps the App mutably borrowed
+        // while the dialog pumps messages, so the 35 ms cursor poller's
+        // `this.update` panics with `RefCell already borrowed`. The async
+        // variant returns immediately and delivers the chosen path later.
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(handle) = dialog.save_file().await else {
+                return Ok(());
+            };
+            let path = handle.path().to_path_buf();
+            let message = match std::fs::write(&path, &svg) {
+                Ok(_) => lang.choose(
+                    format!("Exported SVG → {}", path.display()),
+                    format!("已导出 SVG → {}", path.display()),
                 ),
-                Err(err) => self.show_toast(
-                    lang.choose(format!("Export failed: {err}"), format!("导出失败：{err}")),
-                    window,
-                    cx,
-                ),
-            }
-        }
+                Err(err) => {
+                    lang.choose(format!("Export failed: {err}"), format!("导出失败：{err}"))
+                }
+            };
+            let _ = cx.update(|window, app_cx| {
+                let _ = this.update(app_cx, |this, cx| {
+                    this.show_toast(message, window, cx);
+                });
+            });
+            Ok::<(), anyhow::Error>(())
+        })
+        .detach();
     }
 
     fn save_document_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lang = self.language;
         let doc = self.document();
         let name = format!("{}.rustgex", doc.file_name());
-        if let Some(path) = rfd::FileDialog::new()
+        let dialog = rfd::AsyncFileDialog::new()
             .set_title(lang.text("Save regex document", "保存正则文档"))
-            .set_file_name(&name)
+            .set_file_name(name)
             .add_filter(
                 lang.text("rustgex document", "Rustgex 文档"),
                 &["rustgex", "json"],
-            )
-            .save_file()
-        {
-            match serde_json::to_string_pretty(&doc)
+            );
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(handle) = dialog.save_file().await else {
+                return Ok(());
+            };
+            let path = handle.path().to_path_buf();
+            let message = match serde_json::to_string_pretty(&doc)
                 .map_err(anyhow::Error::from)
                 .and_then(|json| std::fs::write(&path, json).map_err(anyhow::Error::from))
             {
-                Ok(_) => self.show_toast(
-                    lang.choose(
-                        format!("Saved → {}", path.display()),
-                        format!("已保存 → {}", path.display()),
-                    ),
-                    window,
-                    cx,
+                Ok(_) => lang.choose(
+                    format!("Saved → {}", path.display()),
+                    format!("已保存 → {}", path.display()),
                 ),
-                Err(err) => self.show_toast(
-                    lang.choose(format!("Save failed: {err}"), format!("保存失败：{err}")),
-                    window,
-                    cx,
-                ),
-            }
-        }
+                Err(err) => lang.choose(format!("Save failed: {err}"), format!("保存失败：{err}")),
+            };
+            let _ = cx.update(|window, app_cx| {
+                let _ = this.update(app_cx, |this, cx| {
+                    this.show_toast(message, window, cx);
+                });
+            });
+            Ok::<(), anyhow::Error>(())
+        })
+        .detach();
     }
 
     fn open_document_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lang = self.language;
-        if let Some(path) = rfd::FileDialog::new()
+        let dialog = rfd::AsyncFileDialog::new()
             .set_title(lang.text("Open regex document", "打开正则文档"))
             .add_filter(
                 lang.text("rustgex document", "Rustgex 文档"),
                 &["rustgex", "json"],
-            )
-            .pick_file()
-        {
-            match std::fs::read_to_string(&path)
+            );
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(handle) = dialog.pick_file().await else {
+                return Ok(());
+            };
+            let path = handle.path().to_path_buf();
+            let loaded = std::fs::read_to_string(&path)
                 .map_err(anyhow::Error::from)
                 .and_then(|text| {
                     serde_json::from_str::<Document>(&text).map_err(anyhow::Error::from)
-                }) {
-                Ok(doc) => {
-                    self.load_document(window, cx, doc, false);
-                    self.show_toast(
-                        lang.choose(
-                            format!("Opened {}", path.display()),
-                            format!("已打开 {}", path.display()),
-                        ),
+                });
+            let _ = cx.update(|window, app_cx| {
+                let _ = this.update(app_cx, |this, cx| match loaded {
+                    Ok(doc) => {
+                        this.load_document(window, cx, doc, false);
+                        this.show_toast(
+                            lang.choose(
+                                format!("Opened {}", path.display()),
+                                format!("已打开 {}", path.display()),
+                            ),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(err) => this.show_toast(
+                        lang.choose(format!("Open failed: {err}"), format!("打开失败：{err}")),
                         window,
                         cx,
-                    );
-                }
-                Err(err) => self.show_toast(
-                    lang.choose(format!("Open failed: {err}"), format!("打开失败：{err}")),
-                    window,
-                    cx,
-                ),
-            }
-        }
+                    ),
+                });
+            });
+            Ok::<(), anyhow::Error>(())
+        })
+        .detach();
     }
 
     fn open_overlay(&mut self, overlay: Overlay, window: &mut Window, cx: &mut Context<Self>) {
