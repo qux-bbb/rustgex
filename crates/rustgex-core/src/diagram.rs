@@ -261,6 +261,117 @@ fn draw_glyphs(prims: &mut Vec<Prim>, glyphs: &[Glyph], x0: f32, y0: f32, size: 
     x - x0
 }
 
+fn class_space() -> Glyph {
+    Glyph {
+        text: " ".to_string(),
+        fill: INK.to_string(),
+        bold: false,
+    }
+}
+
+/// Render a bracket class the way Debuggex does: drop `[ ]`, separate each
+/// member with a space and turn `a-z` into `a - z`. Shorthand classes such as
+/// `\d` or `\p{L}` stay as a single escape glyph.
+fn class_glyphs(raw: &str) -> Vec<Glyph> {
+    if raw.starts_with('\\') || !(raw.starts_with('[') && raw.ends_with(']')) {
+        let fill = if raw.starts_with('\\') {
+            ESCAPE_BLUE
+        } else {
+            INK
+        };
+        return vec![Glyph {
+            text: raw.to_string(),
+            fill: fill.to_string(),
+            bold: raw.starts_with('\\'),
+        }];
+    }
+    let inner = &raw[1..raw.len() - 1];
+    let chars: Vec<char> = inner.chars().collect();
+    let mut index = 0;
+    let mut negated = false;
+    if chars.first() == Some(&'^') {
+        negated = true;
+        index = 1;
+    }
+    let mut atoms = Vec::new();
+    while index < chars.len() {
+        let ch = chars[index];
+        if ch == '\\' {
+            let mut token = String::from("\\");
+            index += 1;
+            if index < chars.len() {
+                let next = chars[index];
+                token.push(next);
+                index += 1;
+                if matches!(next, 'p' | 'P' | 'x' | 'u')
+                    && index < chars.len()
+                    && chars[index] == '{'
+                {
+                    while index < chars.len() {
+                        let brace_char = chars[index];
+                        token.push(brace_char);
+                        index += 1;
+                        if brace_char == '}' {
+                            break;
+                        }
+                    }
+                }
+            }
+            atoms.push(token);
+        } else if ch == '[' && chars.get(index + 1) == Some(&':') {
+            let mut token = String::from("[");
+            index += 1;
+            while index < chars.len() {
+                let posix_char = chars[index];
+                token.push(posix_char);
+                index += 1;
+                if posix_char == ':' && chars.get(index) == Some(&']') {
+                    token.push(']');
+                    index += 1;
+                    break;
+                }
+            }
+            atoms.push(token);
+        } else {
+            atoms.push(ch.to_string());
+            index += 1;
+        }
+    }
+
+    let mut tokens = Vec::new();
+    let mut atom = 0;
+    while atom < atoms.len() {
+        if atom + 2 < atoms.len() && atoms[atom + 1] == "-" {
+            tokens.push(format!("{} - {}", atoms[atom], atoms[atom + 2]));
+            atom += 3;
+        } else {
+            tokens.push(atoms[atom].clone());
+            atom += 1;
+        }
+    }
+
+    let mut glyphs = Vec::new();
+    if negated {
+        glyphs.push(Glyph {
+            text: "^".to_string(),
+            fill: "#8f8576".to_string(),
+            bold: false,
+        });
+    }
+    for token in tokens {
+        if !glyphs.is_empty() {
+            glyphs.push(class_space());
+        }
+        let escaped = token.contains('\\');
+        glyphs.push(Glyph {
+            fill: if escaped { ESCAPE_BLUE } else { INK }.to_string(),
+            bold: escaped,
+            text: token,
+        });
+    }
+    glyphs
+}
+
 /// A boxed atom fragment. The box is vertically centred on the flow axis.
 fn atom_fragment(
     glyphs: Vec<Glyph>,
@@ -365,43 +476,7 @@ fn layout(node: &Node, language: Language) -> Fragment {
             label: box_label,
             ..
         } => {
-            let mut glyphs = Vec::new();
-            let chars: Vec<char> = raw.chars().collect();
-            let mut i = 0;
-            while i < chars.len() {
-                let c = chars[i];
-                if c == '\\' && i + 1 < chars.len() {
-                    let next = chars[i + 1];
-                    if matches!(next, 'd' | 'D' | 'w' | 'W' | 's' | 'S' | 'p' | 'P') {
-                        glyphs.push(Glyph {
-                            text: format!("\\{next}"),
-                            fill: ESCAPE_BLUE.to_string(),
-                            bold: true,
-                        });
-                        i += 2;
-                        continue;
-                    }
-                    glyphs.push(Glyph {
-                        text: format!("\\{next}"),
-                        fill: ESCAPE_BLUE.to_string(),
-                        bold: true,
-                    });
-                    i += 2;
-                    continue;
-                }
-                let (fill, bold) = match c {
-                    '-' => ("#8f8576", false),
-                    '^' if i == 1 => (ESCAPE_BLUE, true),
-                    '[' | ']' => ("#5f5547", false),
-                    _ => (INK, false),
-                };
-                glyphs.push(Glyph {
-                    text: c.to_string(),
-                    fill: fill.to_string(),
-                    bold,
-                });
-                i += 1;
-            }
+            let glyphs = class_glyphs(raw);
             atom_fragment(
                 glyphs,
                 Some(localize_class_label(box_label, language)),
@@ -797,7 +872,11 @@ fn layout_repeat(
     let hits = shifted.hits;
     prims.extend(shifted.prims);
     prims.push(line(ox + inner.w, 0.0, ow, 0.0));
-    let mut text = repeat_label_language(min, max, language);
+    let mut text = if max.is_none() && min > 1 {
+        language.choose(format!("{min}+ times"), format!("至少 {min} 次"))
+    } else {
+        repeat_label_language(min, max, language)
+    };
     if lazy {
         text.push_str(language.text(" · lazy", " · 惰性"));
     }
@@ -894,8 +973,17 @@ fn layout_repeat(
         tx: 0.0,
         ty: 0.0,
     });
-    prims.push(label(ow / 2.0, -(inner.up + 7.0), text));
-    Fragment::new(ow, inner.up + 18.0, inner.down + 28.0, prims).with_hits(hits)
+    // Debuggex leaves plain `+`/`*` loops unlabelled; explicit bounds/counts
+    // are written under the return loop (e.g. `2+ times`) instead of adding
+    // another line above the token label.
+    let show_caption = max.is_some() || min > 1;
+    let bottom = if show_caption {
+        prims.push(label(ow / 2.0, ly + 16.0, text));
+        ly + 24.0
+    } else {
+        ly + 6.0
+    };
+    Fragment::new(ow, inner.up + 8.0, bottom, prims).with_hits(hits)
 }
 
 /// Build the complete diagram SVG. Coordinates are CSS pixels in the
@@ -1196,7 +1284,7 @@ mod tests {
         let svg = diagram(r"(?<word>[a-z]+)-(\d{4})").svg;
         assert!(svg.contains("Group 1 · word"));
         assert!(svg.contains("Group 2"));
-        assert!(svg.contains("1 or more"));
+        assert!(!svg.contains("1 or more"));
         assert!(svg.contains("4 times"));
         assert!(svg.contains("One of"));
     }
@@ -1217,7 +1305,7 @@ mod tests {
         assert!(diagram.svg.contains("任选其一"));
         assert!(diagram.svg.contains("一个数字"));
         assert!(diagram.svg.contains("4 次"));
-        assert!(diagram.svg.contains("1 次或更多"));
+        assert!(!diagram.svg.contains("1 次或更多"));
         assert!(diagram.svg.contains("起点"));
         assert!(diagram.svg.contains("Microsoft YaHei"));
         // Regex glyphs always stay literal even when captions are Chinese.
@@ -1232,6 +1320,25 @@ mod tests {
         assert!(svg.contains("正向后行断言"));
         assert!(svg.contains("原子组"));
         assert!(svg.contains("反向引用"));
+    }
+
+    #[test]
+    fn char_classes_expand_and_explicit_repeat_counts_sit_below_the_arc() {
+        let svg = diagram(r"[a-zA-Z0-9._%+-]+@[a-zA-Z]{2,}").svg;
+        assert!(svg.contains(">a - z<"));
+        assert!(svg.contains(">A - Z<"));
+        assert!(svg.contains(">0 - 9<"));
+        assert!(!svg.contains("[a-zA-Z0-9._%+-]"));
+        assert!(svg.contains("2+ times"));
+        assert!(!svg.contains("1 or more"));
+
+        let chinese = build_diagram_language(
+            &parse(r"[a-zA-Z]{2,}", Flags::default()).unwrap(),
+            Language::Chinese,
+        );
+        assert!(chinese.svg.contains("至少 2 次"));
+        assert!(chinese.svg.contains(">a - z<"));
+        assert!(!chinese.svg.contains("[a-zA-Z]"));
     }
 
     #[test]

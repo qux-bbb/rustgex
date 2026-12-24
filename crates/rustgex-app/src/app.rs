@@ -84,8 +84,9 @@ pub struct RustgexApp {
     /// the restored/clamped position while the document is being installed.
     suppress_test_cursor_sync: bool,
     /// Byte offset of the active regex atom for the POSITION progress marker
-    /// drawn over the pattern editor (and moved to the end at accept).
-    regex_marker: usize,
+    /// drawn over the pattern editor (and moved to the end at accept). `None`
+    /// means the partial NFA has no active state, so no line is painted.
+    regex_marker: Option<usize>,
     /// Active atoms/accepting flag from the same partial NFA, used to draw
     /// magenta state markers inside the railroad diagram.
     step_state: PatternStep,
@@ -325,7 +326,7 @@ impl RustgexApp {
             start_at,
             step: 0,
             suppress_test_cursor_sync: false,
-            regex_marker: 0,
+            regex_marker: None,
             step_state: PatternStep::default(),
             overlay: Overlay::None,
             visual_mode: true,
@@ -340,6 +341,7 @@ impl RustgexApp {
             toast_serial: 0,
             _subscriptions: subscriptions,
         };
+        app.sync_result_highlights(cx);
         app.sync_regex_marker(cx);
         app.rebuild_highlighted_diagram();
         window.focus(&app.focus, cx);
@@ -376,6 +378,7 @@ impl RustgexApp {
             self.start_at,
             self.language,
         );
+        self.sync_result_highlights(cx);
         self.sync_regex_marker(cx);
         self.rebuild_highlighted_diagram();
         self.document().save_session();
@@ -414,8 +417,39 @@ impl RustgexApp {
                 )
             })
             .unwrap_or_default();
-        self.regex_marker = state.offset.unwrap_or(0).min(self.pattern.len());
+        self.regex_marker = state.offset.map(|offset| offset.min(self.pattern.len()));
         self.step_state = state;
+    }
+
+    /// Paint every non-empty global match inside the Result editor itself with
+    /// the same warm yellow Debuggex uses. The separate preview strip and
+    /// capture legend remain as the richer, below-the-slider breakdown.
+    fn sync_result_highlights(&mut self, cx: &mut Context<Self>) {
+        const LIMIT: usize = 1200;
+        let byte_offsets: Vec<usize> = self
+            .test_text
+            .char_indices()
+            .map(|(index, _)| index)
+            .chain(std::iter::once(self.test_text.len()))
+            .collect();
+        let style = HighlightStyle {
+            background_color: Some(h(0xffeb99).into()),
+            ..Default::default()
+        };
+        let decorations: Vec<gpui_kit::base::input::TextDecoration> = self
+            .analysis
+            .all_matches
+            .iter()
+            .filter(|matched| matched.end > matched.start)
+            .take(LIMIT)
+            .filter_map(|matched| {
+                let start = *byte_offsets.get(matched.start)?;
+                let end = *byte_offsets.get(matched.end)?;
+                (start < end).then(|| gpui_kit::base::input::TextDecoration::new(start..end, style))
+            })
+            .collect();
+        self.test_input
+            .update(cx, |input, cx| input.set_decorations(decorations, cx));
     }
 
     /// Rebuild the railroad diagram with Debuggex-style magenta ticks through
@@ -2068,37 +2102,38 @@ impl RustgexApp {
         // Mouse/keyboard focus stays in the Result editor, so GPUI does not
         // paint a caret in the pattern field. Draw the magenta progress
         // marker ourselves over the monospace cell of the active atom.
-        let (marker_line, marker_col) = if is_regex {
-            let prefix = self
-                .pattern
-                .get(..self.regex_marker.min(self.pattern.len()))
-                .unwrap_or(&self.pattern);
-            let mut line = 0usize;
-            let mut col = 0usize;
-            for ch in prefix.chars() {
-                match ch {
-                    '\n' => {
-                        line += 1;
-                        col = 0;
+        let marker_position = if is_regex {
+            self.regex_marker.and_then(|marker| {
+                let prefix = self.pattern.get(..marker.min(self.pattern.len()))?;
+                let mut line = 0usize;
+                let mut col = 0usize;
+                for ch in prefix.chars() {
+                    match ch {
+                        '\n' => {
+                            line += 1;
+                            col = 0;
+                        }
+                        '\t' => col += 4,
+                        _ => col += 1,
                     }
-                    '\t' => col += 4,
-                    _ => col += 1,
                 }
-            }
-            (line, col)
+                Some((line, col))
+            })
         } else {
-            (0, 0)
+            None
         };
-        let pattern_marker = div()
-            .absolute()
-            // Vertically centre the progress line on the 14px text row
-            // (glyph ink spans roughly rows 596–608 in the 62px editor).
-            .top(px(11.5 + marker_line as f32 * 20.0))
-            .left(px(10.0 + marker_col as f32 * 7.72))
-            .w(px(2.))
-            .h(px(20.))
-            .rounded(px(1.))
-            .bg(h(0xd544d5));
+        let pattern_marker = marker_position.map(|(line, col)| {
+            div()
+                .absolute()
+                // Vertically centre the progress line on the 14px text row
+                // (glyph ink spans roughly rows 596–608 in the 62px editor).
+                .top(px(11.5 + line as f32 * 20.0))
+                .left(px(10.0 + col as f32 * 7.72))
+                .w(px(2.))
+                .h(px(20.))
+                .rounded(px(1.))
+                .bg(h(0xd544d5))
+        });
         div()
             .w_full()
             .h(px(62.))
@@ -2129,9 +2164,7 @@ impl RustgexApp {
                     .h_full()
                     .pt(px(2.))
                     .child(editor)
-                    .when(is_regex && !self.pattern.is_empty(), |row| {
-                        row.child(pattern_marker)
-                    }),
+                    .when_some(pattern_marker, |row, marker| row.child(marker)),
             )
     }
 
