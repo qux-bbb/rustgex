@@ -5,7 +5,9 @@ mod doc;
 mod raster;
 mod theme;
 
-use app::{CopySnippet, OpenCheatsheet, OpenDocument, OpenLibrary, RustgexApp, SaveDocument};
+use app::{
+    CopySnippet, OpenCheatsheet, OpenDocument, OpenLibrary, OpenLink, RustgexApp, SaveDocument,
+};
 use doc::Document;
 use gpui_kit::*;
 use rustgex_core::Language;
@@ -26,6 +28,7 @@ fn main() {
                 KeyBinding::new("ctrl-l", OpenLibrary, None),
                 KeyBinding::new("ctrl-s", SaveDocument, None),
                 KeyBinding::new("ctrl-o", OpenDocument, None),
+                KeyBinding::new("ctrl-shift-o", OpenLink, None),
                 KeyBinding::new("ctrl-shift-c", CopySnippet, None),
             ]);
             gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Light, None, cx);

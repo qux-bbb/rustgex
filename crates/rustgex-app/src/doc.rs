@@ -6,6 +6,24 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub const SHARE_PREFIX: &str = "rustgex://open?d=";
+pub const SHARE_HTTP_PREFIX: &str = "https://rustgex.local/open?d=";
+
+/// Find a rustgex share link even when it is wrapped in the old terminal
+/// command, quotes, angle brackets or surrounding chat text. The payload is
+/// unpadded URL-safe base64, so the link ends at the first character outside
+/// that alphabet.
+pub fn extract_share_link(text: &str) -> Option<&str> {
+    [SHARE_PREFIX, SHARE_HTTP_PREFIX]
+        .into_iter()
+        .find_map(|prefix| {
+            let start = text.find(prefix)?;
+            let payload = &text[start + prefix.len()..];
+            let payload_len = payload
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                .unwrap_or(payload.len());
+            (payload_len > 0).then(|| &text[start..start + prefix.len() + payload_len])
+        })
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Document {
@@ -86,10 +104,10 @@ impl Document {
     }
 
     pub fn from_share_link(link: &str) -> Result<Self> {
-        let link = link.trim();
+        let link = extract_share_link(link).ok_or_else(|| anyhow!("Not a rustgex share link"))?;
         let payload = link
             .strip_prefix(SHARE_PREFIX)
-            .or_else(|| link.strip_prefix("https://rustgex.local/open?d="))
+            .or_else(|| link.strip_prefix(SHARE_HTTP_PREFIX))
             .ok_or_else(|| anyhow!("Not a rustgex share link"))?;
         let bytes = URL_SAFE_NO_PAD
             .decode(payload.trim())
@@ -118,8 +136,7 @@ impl Document {
 
     pub fn open_target(target: &str) -> Result<Self> {
         let trimmed = target.trim();
-        if trimmed.starts_with(SHARE_PREFIX) || trimmed.starts_with("https://rustgex.local/open?d=")
-        {
+        if extract_share_link(trimmed).is_some() {
             return Self::from_share_link(trimmed);
         }
         let text = std::fs::read_to_string(trimmed)
@@ -231,6 +248,33 @@ mod tests {
         let back = Document::from_share_link(&link).unwrap();
         assert_eq!(back.pattern, doc.pattern);
         assert_eq!(back.flags, doc.flags);
+    }
+
+    #[test]
+    fn share_link_is_extracted_from_commands_quotes_and_chat_text() {
+        let doc = Document {
+            pattern: "a+".to_string(),
+            ..Document::default()
+        };
+        let link = doc.share_link();
+        let wrapped = [
+            format!("rustgex --open \"{link}\""),
+            format!("<{link}>"),
+            format!("“{link}”。"),
+            format!("{link}\n发给朋友"),
+            link.replacen(SHARE_PREFIX, SHARE_HTTP_PREFIX, 1),
+        ];
+        for text in wrapped {
+            let extracted = extract_share_link(&text).expect("link should be found");
+            let back = Document::from_share_link(&text).unwrap();
+            assert_eq!(back.pattern, "a+");
+            assert!(
+                extracted.starts_with("rustgex://open?d=")
+                    || extracted.starts_with(SHARE_HTTP_PREFIX)
+            );
+        }
+        assert!(extract_share_link("https://example.com").is_none());
+        assert!(extract_share_link("rustgex://open?d=").is_none());
     }
 
     #[test]

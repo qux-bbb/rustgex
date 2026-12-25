@@ -20,6 +20,7 @@ gpui_kit::actions!(
         OpenLibrary,
         SaveDocument,
         OpenDocument,
+        OpenLink,
         CopySnippet
     ]
 );
@@ -31,6 +32,7 @@ enum Overlay {
     Cheatsheet,
     Code,
     Share,
+    OpenLink,
     Shortcuts,
     Details,
     About,
@@ -64,6 +66,7 @@ pub struct RustgexApp {
     regex_input: Entity<TextareaState>,
     test_input: Entity<TextareaState>,
     library_search: Entity<InputState>,
+    link_input: Entity<InputState>,
     title_input: Entity<InputState>,
     desc_input: Entity<InputState>,
     title: String,
@@ -96,6 +99,7 @@ pub struct RustgexApp {
     flavor_menu: bool,
     flags_menu: bool,
     library_query: String,
+    link_error: Option<String>,
     library_category: Option<Category>,
     analysis: Analysis,
     diagram_image: Option<Arc<RenderImage>>,
@@ -242,6 +246,12 @@ impl RustgexApp {
         let title_input = cx.new(|cx| InputState::new(window, cx).default_value(title.clone()));
         let desc_input =
             cx.new(|cx| InputState::new(window, cx).default_value(description.clone()));
+        let link_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(language.text(
+                "Paste rustgex://open?d=… or the whole command…",
+                "粘贴 rustgex://open?d=… 或对方发来的整条命令…",
+            ))
+        });
 
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe_in(
@@ -304,6 +314,19 @@ impl RustgexApp {
                 }
             },
         ));
+        subscriptions.push(cx.subscribe_in(
+            &link_input,
+            window,
+            |this: &mut Self, state: &Entity<InputState>, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.link_error = None;
+                    cx.notify();
+                } else if matches!(event, InputEvent::PressEnter { .. }) {
+                    let text = state.read(cx).value().to_string();
+                    this.open_shared_link_text(&text, window, cx);
+                }
+            },
+        ));
 
         let focus = cx.focus_handle();
         let analysis = analyze_language(&pattern, flavor, flags, &test_text, start_at, language);
@@ -313,6 +336,7 @@ impl RustgexApp {
             regex_input,
             test_input,
             library_search,
+            link_input,
             title_input,
             desc_input,
             title,
@@ -334,6 +358,7 @@ impl RustgexApp {
             flavor_menu: false,
             flags_menu: false,
             library_query: String::new(),
+            link_error: None,
             library_category: None,
             analysis,
             diagram_image: None,
@@ -611,6 +636,36 @@ impl RustgexApp {
         self.show_toast(message, window, cx);
     }
 
+    /// Decode a link the user pasted (or read from the clipboard) and load it
+    /// as a fresh document. Invalid input stays in the dialog so it can be
+    /// corrected; `Document::from_share_link` also extracts the URL from an
+    /// old-style `rustgex --open "…"` command or surrounding chat text.
+    fn open_shared_link_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.trim().is_empty() {
+            self.link_error = Some(
+                self.language
+                    .text("Paste a share link first.", "请先粘贴分享链接。")
+                    .to_string(),
+            );
+            cx.notify();
+            return;
+        }
+        match Document::from_share_link(text) {
+            Ok(doc) => {
+                let message = self.language.text("Opened shared link", "已打开分享链接");
+                self.load_document(window, cx, doc, false);
+                self.show_toast(message, window, cx);
+            }
+            Err(err) => {
+                self.link_error = Some(self.language.choose(
+                    format!("Could not open link: {err}"),
+                    format!("无法打开链接：{err}"),
+                ));
+                cx.notify();
+            }
+        }
+    }
+
     fn load_document(
         &mut self,
         window: &mut Window,
@@ -865,6 +920,13 @@ impl RustgexApp {
             self.library_search
                 .update(cx, |input, cx| input.set_value("", window, cx));
         }
+        if overlay == Overlay::OpenLink {
+            self.link_error = None;
+            self.link_input.update(cx, |input, cx| {
+                input.set_value("", window, cx);
+                input.focus(window, cx);
+            });
+        }
         self.overlay = overlay;
         cx.notify();
     }
@@ -933,6 +995,9 @@ impl Render for RustgexApp {
         }))
         .on_action(cx.listener(|this, _: &OpenDocument, window, cx| {
             this.open_document_dialog(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &OpenLink, window, cx| {
+            this.open_overlay(Overlay::OpenLink, window, cx);
         }))
         .on_action(cx.listener(|this, _: &CopySnippet, window, cx| {
             let snippet = self_snippet(this);
@@ -1201,6 +1266,12 @@ impl RustgexApp {
                                         this.open_document_dialog(window, cx)
                                     }),
                                 ),
+                            )
+                            .child(
+                                sub_btn("sub-open-link", "↪", lang.text("Open link", "打开链接"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_overlay(Overlay::OpenLink, window, cx)
+                                    })),
                             ),
                     )
                     .child(
@@ -2893,6 +2964,17 @@ impl RustgexApp {
                 ),
                 "URL",
             ),
+            Overlay::OpenLink => (
+                780.0,
+                320.0,
+                lang.choose("SHARE", "分享"),
+                lang.choose("Open Shared Link", "打开分享链接"),
+                lang.choose(
+                    "Paste the link a friend sent you to restore the expression locally — no terminal needed.",
+                    "粘贴朋友发来的链接，在本地还原本条正则——不需要终端。",
+                ),
+                "URL",
+            ),
             Overlay::Shortcuts => (
                 710.0,
                 558.0,
@@ -2938,6 +3020,7 @@ impl RustgexApp {
             Overlay::Cheatsheet => self.render_cheatsheet(),
             Overlay::Code => self.render_code(window, cx),
             Overlay::Share => self.render_share(window, cx),
+            Overlay::OpenLink => self.render_open_link(window, cx),
             Overlay::Shortcuts => self.render_shortcuts(),
             Overlay::Details => self.render_details(window, cx),
             Overlay::About => self.render_about(),
@@ -3619,8 +3702,8 @@ impl RustgexApp {
                     .text_color(h(0x4d5c6a))
                     .text_size(px(12.))
                     .child(lang.text(
-                        "Copy this link and restore the exact expression from a terminal with  rustgex --open \"<link>\"  (or pass it to the debug executable). Everything is encoded in the link; nothing is uploaded.",
-                        "复制此链接，在终端中执行  rustgex --open \"<链接>\"  即可还原本条正则（也可传给 debug 可执行文件）。所有内容都编码在链接里，不会上传到任何服务器。",
+                        "Copy this link and send it. The recipient can open it in Rustgex with Open link (Ctrl+Shift+O): paste it or use Paste & open. No terminal is needed. Everything is encoded in the link; nothing is uploaded.",
+                        "复制此链接发给对方；对方在 Rustgex 点击顶部「打开链接」（Ctrl+Shift+O），粘贴即可还原，也可以一键从剪贴板粘贴并打开，无需终端。所有内容都编码在链接里，不会上传到任何服务器。",
                     )),
             )
             .child(
@@ -3733,6 +3816,151 @@ impl RustgexApp {
             .into_any_element()
     }
 
+    fn render_open_link(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let lang = self.language;
+        let error = self.link_error.clone();
+        div()
+            .v_flex()
+            .size_full()
+            .gap(px(9.))
+            .p(px(16.))
+            .child(
+                div()
+                    .text_color(h(0x40515f))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(lang.text("Share link or command", "分享链接或命令")),
+            )
+            .child(
+                div()
+                    .h(px(38.))
+                    .px(px(9.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(4.))
+                    .bg(h(WHITE))
+                    .border_1()
+                    .border_color(if error.is_some() {
+                        h(DANGER)
+                    } else {
+                        h(0x98acbe)
+                    })
+                    .child(
+                        Input::new(&self.link_input)
+                            .appearance(false)
+                            .w_full()
+                            .text_size(px(12.5)),
+                    ),
+            )
+            .child(
+                div()
+                    .text_color(h(0x69737e))
+                    .text_size(px(11.5))
+                    .child(lang.text(
+                        "Paste a rustgex://open?d=… link, an old rustgex --open command, or the whole message a friend sent. The link is decoded locally; nothing is downloaded.",
+                        "粘贴 rustgex://open?d=… 链接、旧版 rustgex --open 命令，或对方发来的整段消息均可。链接只在本地解码，不会下载任何内容。",
+                    )),
+            )
+            .when_some(error, |this, err| {
+                this.child(div().text_color(h(DANGER)).text_size(px(11.5)).child(err))
+            })
+            .child(div().flex_1())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .pt(px(8.))
+                    .border_t(px(1.))
+                    .border_color(h(0xe4e8ec))
+                    .child(
+                        div()
+                            .text_color(h(0x85909a))
+                            .text_size(px(11.))
+                            .child(lang.text(
+                                "Press Enter to open; Esc closes",
+                                "按 Enter 直接打开；Esc 关闭",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .child(
+                                div()
+                                    .id("open-link-cancel")
+                                    .cursor_pointer()
+                                    .px(px(11.))
+                                    .py(px(6.))
+                                    .rounded(px(4.))
+                                    .text_color(h(0x536575))
+                                    .text_size(px(12.))
+                                    .hover(|st| st.bg(h(HOVER)))
+                                    .child(lang.text("Cancel", "取消"))
+                                    .on_click(cx.listener(|this, _, _window, cx| {
+                                        this.overlay = Overlay::None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("open-link-paste")
+                                    .cursor_pointer()
+                                    .px(px(11.))
+                                    .py(px(6.))
+                                    .rounded(px(4.))
+                                    .border_1()
+                                    .border_color(h(0xc4d0da))
+                                    .text_color(h(0x40586f))
+                                    .text_size(px(12.))
+                                    .hover(|st| st.bg(h(HOVER)))
+                                    .child(lang.text("Paste & open", "粘贴并打开"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let Some(text) = cx
+                                            .read_from_clipboard()
+                                            .and_then(|item| item.text())
+                                        else {
+                                            this.link_error = Some(
+                                                this.language
+                                                    .text(
+                                                        "The clipboard does not contain text.",
+                                                        "剪贴板里没有文本。",
+                                                    )
+                                                    .to_string(),
+                                            );
+                                            cx.notify();
+                                            return;
+                                        };
+                                        this.link_input.update(cx, |input, cx| {
+                                            input.set_value(text.clone(), window, cx)
+                                        });
+                                        this.open_shared_link_text(&text, window, cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("open-link-submit")
+                                    .cursor_pointer()
+                                    .px(px(13.))
+                                    .py(px(6.))
+                                    .rounded(px(4.))
+                                    .bg(h(BLUE))
+                                    .text_color(h(WHITE))
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .hover(|st| st.bg(h(BLUE_DARK)))
+                                    .child(lang.text("Open", "打开"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let text = this.link_input.read(cx).value().to_string();
+                                        this.open_shared_link_text(&text, window, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_shortcuts(&self) -> AnyElement {
         let lang = self.language;
         let rows = [
@@ -3749,6 +3977,10 @@ impl RustgexApp {
                     "Open a .rustgex document from disk",
                     "从磁盘打开 .rustgex 文档",
                 ),
+            ),
+            (
+                "Ctrl + Shift + O",
+                lang.text("Open a shared regex link", "打开分享的正则链接"),
             ),
             (
                 "Ctrl + L",
