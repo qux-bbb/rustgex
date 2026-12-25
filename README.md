@@ -6,7 +6,9 @@ Rustgex 是一个用 **Rust 2024 + [gpui-kit](https://gpui-kit.com)** 构建的�
 
 ## 界面
 
-![Rustgex 中文界面](docs/screenshot-main-zh.png)
+![Rustgex 中文界面：IPv4 地址示例，START 0 / POSITION 11，Result 输入 gateway 192.168.1.42 is online](docs/screenshot-main-zh.png)
+
+*IPv4 地址示例：在 Result 中输入测试字符串，拖动 `POSITION` 圆钮查看当前位置与轨道图状态。*
 
 ## 下载
 
