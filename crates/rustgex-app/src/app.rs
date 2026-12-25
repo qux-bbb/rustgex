@@ -596,8 +596,8 @@ impl RustgexApp {
             input.set_placeholder(search_placeholder, window, cx)
         });
         window.set_window_title(language.text(
-            "Debuggex — Visual Regex Tester",
-            "Debuggex — 可视化正则测试器",
+            "Rustgex — Visual Regex Tester",
+            "Rustgex — 可视化正则测试器",
         ));
         self.recompute(cx);
         self.show_toast(
@@ -1113,7 +1113,7 @@ impl RustgexApp {
                                     .text_color(h(WHITE))
                                     .text_size(px(20.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Debuggex"),
+                                    .child("Rustgex"),
                             )
                             .child(
                                 div()
@@ -1467,8 +1467,8 @@ impl RustgexApp {
                                     .text_color(h(0x7b838c))
                                     .text_size(px(11.))
                                     .child(lang.text(
-                                        "Debuggex · native Rust / GPUI Kit remake · inspired by debuggex.com",
-                                        "Debuggex · Rust / GPUI Kit 原生重制 · 灵感来自 debuggex.com",
+                                        "Rustgex · native Rust / GPUI Kit remake · inspired by debuggex.com",
+                                        "Rustgex · Rust / GPUI Kit 原生重制 · 灵感来自 debuggex.com",
                                     ))
                                     .child(lang.text(
                                         "Ctrl+L Library   ·   F1 / Ctrl+Alt+H Cheatsheet   ·   Ctrl+S Save   ·   Ctrl+O Open",

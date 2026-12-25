@@ -15,8 +15,8 @@ use rustgex_core::Language;
 fn main() {
     let initial = Document::initial();
     let window_title = match initial.language.unwrap_or_default() {
-        Language::English => "Debuggex — Visual Regex Tester",
-        Language::Chinese => "Debuggex — 可视化正则测试器",
+        Language::English => "Rustgex — Visual Regex Tester",
+        Language::Chinese => "Rustgex — 可视化正则测试器",
     };
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
