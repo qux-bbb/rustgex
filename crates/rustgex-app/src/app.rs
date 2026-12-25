@@ -1114,28 +1114,6 @@ impl RustgexApp {
                                     .text_size(px(20.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child("Rustgex"),
-                            )
-                            .child(
-                                div()
-                                    .px(px(6.))
-                                    .py(px(1.))
-                                    .rounded(px(3.))
-                                    .bg(rgba(0xffffff26))
-                                    .text_color(h(0xeaf1f8))
-                                    .text_size(px(10.5))
-                                    .child(lang.text("Beta", "测试版")),
-                            )
-                            .child(
-                                div()
-                                    .ml(px(6.))
-                                    .px(px(7.))
-                                    .py(px(2.))
-                                    .rounded(px(3.))
-                                    .border_1()
-                                    .border_color(rgba(0xffffff40))
-                                    .text_color(h(0xd9e7f4))
-                                    .text_size(px(10.))
-                                    .child("Rust · GPUI Kit"),
                             ),
                     )
                     .child(
