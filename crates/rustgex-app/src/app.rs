@@ -83,11 +83,6 @@ pub struct RustgexApp {
     /// text: `set_value` resets the editor caret to 0, which must not overwrite
     /// the restored/clamped position while the document is being installed.
     suppress_test_cursor_sync: bool,
-    /// Guards the Result caret→POSITION sync after StartDrag selects the
-    /// `[0, START)` prefix. While the editor caret is still at this character
-    /// position, cursor polling must not pull POSITION over to START; a real
-    /// click, text edit or cursor move clears the guard.
-    programmatic_cursor_step: Option<usize>,
     /// Byte offsets of all active regex atoms for the POSITION progress
     /// markers drawn over the pattern editor, plus the end offset at accept.
     /// Empty means the partial NFA has no active state, so no line is painted.
@@ -272,7 +267,6 @@ impl RustgexApp {
                     }
                     // Typing in the Result editor leaves the editor caret at
                     // the edit point, and Debuggex's POSITION follows it.
-                    this.programmatic_cursor_step = None;
                     this.sync_step_from_test_cursor(cx);
                     if this.step > n {
                         this.step = n;
@@ -332,7 +326,6 @@ impl RustgexApp {
             start_at,
             step: 0,
             suppress_test_cursor_sync: false,
-            programmatic_cursor_step: None,
             regex_markers: Vec::new(),
             step_state: PatternStep::default(),
             overlay: Overlay::None,
@@ -402,10 +395,6 @@ impl RustgexApp {
             .get(..byte)
             .map(|prefix| prefix.chars().count())
             .unwrap_or_else(|| value.chars().count());
-        if self.programmatic_cursor_step == Some(step) {
-            return;
-        }
-        self.programmatic_cursor_step = None;
         self.step = step.min(value.chars().count());
     }
 
@@ -444,7 +433,6 @@ impl RustgexApp {
     /// follow. The 35 ms cursor poll then reads the same offset we just set,
     /// so it cannot snap the knob back to the caret's old position.
     fn sync_test_cursor_to_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.programmatic_cursor_step = None;
         let byte = self
             .test_text
             .char_indices()
@@ -457,29 +445,11 @@ impl RustgexApp {
         });
     }
 
-    /// Debuggex's START knob also selects the text before START. Selecting
-    /// `[0, START)` puts the editor caret at START; guard the cursor→POSITION
-    /// observer/poller so POSITION stays where its own knob is until the user
-    /// genuinely clicks or moves the editor caret.
-    fn sync_test_selection_to_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.test_text.chars().count();
-        let start = self.start_at.min(count);
-        let byte = self
-            .test_text
-            .char_indices()
-            .nth(start)
-            .map(|(index, _)| index)
-            .unwrap_or(self.test_text.len());
-        self.programmatic_cursor_step = Some(start);
-        self.test_input.update(cx, |input, cx| {
-            input.set_selected_range(0..byte, cx);
-            input.focus(window, cx);
-        });
-    }
-
-    /// Paint every non-empty global match inside the Result editor itself with
-    /// the same warm yellow Debuggex uses. The separate preview strip and
-    /// capture legend remain as the richer, below-the-slider breakdown.
+    /// Paint the Result editor's two Debuggex markers: a grey `[0, START)`
+    /// marker plus every non-empty global match in warm yellow. Both are text
+    /// decorations, not editor selections, so they never move the caret or
+    /// interfere with typing, cursor following or POSITION. The separate
+    /// preview strip and capture legend remain as the richer breakdown.
     fn sync_result_highlights(&mut self, cx: &mut Context<Self>) {
         const LIMIT: usize = 1200;
         let byte_offsets: Vec<usize> = self
@@ -492,18 +462,32 @@ impl RustgexApp {
             background_color: Some(h(0xffeb99).into()),
             ..Default::default()
         };
-        let decorations: Vec<gpui_kit::base::input::TextDecoration> = self
-            .analysis
-            .all_matches
-            .iter()
-            .filter(|matched| matched.end > matched.start)
-            .take(LIMIT)
-            .filter_map(|matched| {
-                let start = *byte_offsets.get(matched.start)?;
-                let end = *byte_offsets.get(matched.end)?;
-                (start < end).then(|| gpui_kit::base::input::TextDecoration::new(start..end, style))
-            })
-            .collect();
+        let prefix_style = HighlightStyle {
+            background_color: Some(h(SELECTION).into()),
+            ..Default::default()
+        };
+        let mut decorations: Vec<gpui_kit::base::input::TextDecoration> = Vec::new();
+        if let Some(prefix_end) = byte_offsets.get(self.start_at)
+            && *prefix_end > 0
+        {
+            decorations.push(gpui_kit::base::input::TextDecoration::new(
+                0..*prefix_end,
+                prefix_style,
+            ));
+        }
+        decorations.extend(
+            self.analysis
+                .all_matches
+                .iter()
+                .filter(|matched| matched.end > matched.start)
+                .take(LIMIT)
+                .filter_map(|matched| {
+                    let start = *byte_offsets.get(matched.start)?;
+                    let end = *byte_offsets.get(matched.end)?;
+                    (start < end)
+                        .then(|| gpui_kit::base::input::TextDecoration::new(start..end, style))
+                }),
+        );
         self.test_input
             .update(cx, |input, cx| input.set_decorations(decorations, cx));
     }
@@ -677,7 +661,6 @@ impl RustgexApp {
         self.flavor_menu = false;
         self.flags_menu = false;
         self.suppress_test_cursor_sync = true;
-        self.programmatic_cursor_step = None;
         let cursor_step = self.step;
         self.test_input.update(cx, |input, cx| {
             input.set_value(doc.test.clone(), window, cx);
@@ -1511,9 +1494,9 @@ impl RustgexApp {
         let viewport = self.render_viewport(window, cx);
         let controls = self.render_controls(window, cx);
         let result_row = self.render_result_row();
-        let regex_editor = self.render_editor(true, cx);
+        let regex_editor = self.render_editor(true);
         let error_row = self.render_error_row();
-        let test_editor = self.render_editor(false, cx);
+        let test_editor = self.render_editor(false);
         let slider_row = self.render_slider_row(cx);
         let preview = self.render_preview();
 
@@ -2142,7 +2125,7 @@ impl RustgexApp {
             )
     }
 
-    fn render_editor(&self, is_regex: bool, cx: &mut Context<Self>) -> Div {
+    fn render_editor(&self, is_regex: bool) -> Div {
         let text = if is_regex {
             &self.pattern
         } else {
@@ -2245,13 +2228,7 @@ impl RustgexApp {
                     .h_full()
                     .pt(px(2.))
                     .child(editor)
-                    .children(pattern_markers)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, _| {
-                            this.programmatic_cursor_step = None;
-                        }),
-                    ),
+                    .children(pattern_markers),
             )
     }
 
@@ -2512,7 +2489,7 @@ impl RustgexApp {
                     .min_w(px(0.))
                     .h(px(46.))
                     .on_drag_move::<StartDrag>(cx.listener(
-                        |this, event: &DragMoveEvent<StartDrag>, window, cx| {
+                        |this, event: &DragMoveEvent<StartDrag>, _window, cx| {
                             let count = this.test_text.chars().count();
                             let value = slider_value_at(
                                 f32::from(event.event.position.x),
@@ -2522,7 +2499,6 @@ impl RustgexApp {
                             );
                             if this.start_at != value {
                                 this.start_at = value;
-                                this.sync_test_selection_to_start(window, cx);
                                 this.recompute(cx);
                             }
                         },
