@@ -14,14 +14,15 @@ Rustgex 是一个用 **Rust 2024 + [gpui-kit](https://gpui-kit.com)** 构建的�
 
 从 [GitHub Releases](https://github.com/qux-bbb/rustgex/releases) 下载最新版：
 
+- `Rustgex-v0.1.0-windows-x64-setup.exe`：Windows x64 安装包（推荐；按用户安装，无需管理员权限，创建开始菜单/桌面快捷方式，并注册 `.rustgex` 文件与 `rustgex://` 分享链接）
 - `Rustgex-v0.1.0-windows-x64.exe`：Windows x64 便携版，单文件，无需安装
-- `Rustgex-v0.1.0-windows-x64.sha256`：SHA-256 校验文件
+- `Rustgex-v0.1.0-windows-x64-setup.sha256` / `Rustgex-v0.1.0-windows-x64.sha256`：对应 SHA-256 校验文件
 
 当前版本为 **v0.1.0**。需要从源码构建时，见 [开发与构建](docs/DEVELOPMENT.md)。
 
 ## 快速使用
 
-1. 运行 `Rustgex-v0.1.0-windows-x64.exe`，应用会自动载入一个示例。
+1. 运行安装包安装 Rustgex（或直接运行便携版 `Rustgex-v0.1.0-windows-x64.exe`）；应用会自动载入一个示例。
 2. 在上方正则编辑框输入表达式，在下方 Result 编辑框输入测试字符串；轨道图、匹配结果和捕获组会即时更新。
 3. 拖动 `POSITION` 圆钮改变位置；先把它拖开露出 `START`，再拖动 `START` 改变匹配起点。
 4. 在风味下拉框选择 JavaScript / Python / PCRE，按需勾选标志；点击 `图示` / `文本` 切换轨道图与 AST 文本。

@@ -2,5 +2,6 @@ target/
 .research/
 *.log
 exports/
+dist/
 
 tmp.md

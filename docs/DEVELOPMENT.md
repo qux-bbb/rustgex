@@ -14,9 +14,17 @@ cargo build -p rustgex-app
 # 发布版
 cargo build --release -p rustgex-app
 .\target\release\rustgex.exe
+
+# 安装包（需要 NSIS 3 的 makensis.exe）
+.\packaging\build-installer.ps1
+
+# 若 makensis 不在 PATH 或默认安装位置，可显式指定
+.\packaging\build-installer.ps1 -MakeNSIS 'C:\Program Files (x86)\NSIS\makensis.exe'
 ```
 
 也可以 `cargo run -p rustgex-app`。Windows 发布构建隐藏控制台窗口，产物为 `target\release\rustgex.exe`。
+
+安装包由 NSIS 3 生成，输出 `dist\Rustgex-v<版本>-windows-x64-setup.exe` 与对应的 `.sha256`。当前版本为按用户安装（安装到 `%LOCALAPPDATA%\Programs\Rustgex`，无需管理员权限），会创建开始菜单和桌面快捷方式、注册 `.rustgex` 文件与 `rustgex://` 分享链接协议，并提供控制面板卸载项；卸载不会删除 `%APPDATA%\rustgex` 下的用户数据。`dist/` 不纳入 Git。
 
 ## 架构
 
@@ -39,6 +47,9 @@ crates/
     src/doc.rs             文档（含 language / sample_id）、分享链接、CLI 打开、自动保存
     src/raster.rs          SVG → RenderImage（含 RGBA→BGRA 修正与像素上限）
     src/theme.rs           应用配色
+packaging/
+  rustgex.nsi               NSIS 安装脚本（按用户安装、快捷方式、文件/URL 关联与卸载）
+  build-installer.ps1       读取版本、调用 makensis 并生成安装包与 SHA-256
 ```
 
 `gpui-kit` 是唯一直接声明的 UI 框架依赖，统一提供 GPUI、GPUI Base、GPUI Component、Lucide 图标资源；没有另外直接依赖 `gpui` 或 `gpui-component`。`embed-resource` 只是构建期依赖，用于把 `assets/icon.ico` 写入 Windows 可执行文件。`resvg` 只用于把图模型生成的 SVG 转成 GPUI 的位图源。
@@ -59,6 +70,8 @@ cargo build --release -p rustgex-app
 
 在 Windows 原生窗口中，debug 与 release 构建都进行过人工烟测，覆盖实时编辑与错误提示、示例库与语言切换、双圆钮滑块与 Result 光标联动、轨道图活动标记、SVG 导出、文件对话框、分享链接生成与应用内打开、`.rustgex` 读写、会话恢复等流程。
 
+安装包以静默模式实测过安装与卸载：安装后的 `rustgex.exe` 与发布版 SHA-256 一致，开始菜单/桌面快捷方式、`.rustgex` 文件关联、`rustgex://` URL 协议及 HKCU 卸载项均正确创建并在卸载后清理。
+
 ## 第三方与致谢
 
 - [Debuggex](https://www.debuggex.com/)：原始在线可视化正则测试器的交互与视觉灵感；原站及其素材版权归原作者所有，本项目不包含或再分发其代码。
@@ -67,5 +80,6 @@ cargo build --release -p rustgex-app
 - [regress](https://github.com/jneckles/regress)（MIT）：ECMAScript 正则引擎。
 - [fancy-regex](https://github.com/fancy-regex/fancy-regex)（MIT）：支持回溯、环视和反向引用的 Rust 正则引擎。
 - [rfd](https://github.com/PolyMeilex/rfd)（MIT）：原生文件对话框。
+- [NSIS](https://nsis.sourceforge.io/)（zlib/libpng 许可）：生成 Windows 安装包。
 
 Rustgex 本身以 [MIT License](../LICENSE) 发布。
